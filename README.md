@@ -1,0 +1,131 @@
+# rp2354-message-sign-fw
+
+Firmware for the RP2354 LED message sign ([board repo](https://github.com/somebox/rp2354-message-sign)).
+For now it targets a **Raspberry Pi Pico 2 on the Pico carrier v1.1**, driving one or two 5×7 modules v1.0.1
+(9 characters each). The RP2354A controller v1.0.4 uses the same GPIO numbers and comes later.
+
+Text, fonts, transitions and animations come from [marquee](../marquee), the shared library. This repo holds the
+hardware side:
+- the PIO/DMA scan of the TM5020A + 74AHC595 modules;
+- the port power rules;
+- the current cap;
+- a USB serial console.
+
+**Status:** builds and passes its host tests. **Nothing has run on hardware yet**: the boards arrive in late
+November 2026. See [Untested until the boards arrive](#untested-until-the-boards-arrive).
+
+## Build
+
+```bash
+pio run -e pico2          # .pio/build/pico2/firmware.uf2
+pio test -e native        # host tests of src/sign/
+```
+
+To flash: hold BOOTSEL while plugging the Pico in, then copy `firmware.uf2` to the drive that appears. Or use
+`pio run -e pico2 -t upload`.
+
+marquee is linked from the sibling checkout `../marquee` (`lib_deps = symlink://../marquee`) until it is on
+GitHub.
+
+## How it works
+
+1. **Picture.** Each frame (every 16 ms) marquee's `Player` draws the current message into a canvas, which
+   includes the unlit gap column between characters.
+2. **Duty.** Each module's 315 LEDs become 8-bit PWM duties: user brightness, then gamma 2.2, then a safety
+   factor. The factor is the lowest of three:
+   - the ramp after the ports come on;
+   - a back-off while the bus sags;
+   - the 1.1 A per-port cap, from a current estimate (12 mA per lit column, so one module at full white is
+     0.54 A at 5 V).
+3. **Packing** (`src/sign/frame.cpp`). The duties become two word streams.
+   - **Data:** for each row and bit-plane, 56 bits per module, 4 ports shifted in parallel:
+     - per module, U203 OUT15 first, then U202 and U201, then the '595 QH..QA, with the farthest module in a
+       chain first;
+     - columns map to driver outputs through the board's `col_to_out()`.
+   - **Timing:** OE and LE cycle counts per plane.
+   - **Scan order** follows D1/D3: row by row, planes in the order 0, 2, 3, 4, 5, 6, 7, 1. A row change gets
+     ≥ 2 µs of OE high before its LE and ≥ 3 µs after it.
+4. **Scan** (`src/hw/scan.pio`, `scan.cpp`). Two state machines on pio0.
+   - The data machine shifts a plane with `out pins, 4` from GPIO2 and side-set CLK on GPIO10 (12.5 MHz), then
+     raises IRQ 0.
+   - The timing machine pulses LE (GPIO12), raises IRQ 1 and holds OE (GPIO11) low for the plane's time.
+   - The next plane shifts while the current one is lit, but never before its latch.
+   - Four DMA channels loop both streams without the CPU. A new picture shows from the next pass.
+   - At a 1 µs LSB, one module refreshes at about 530 Hz (`lsb 100` gives about 2.6 kHz).
+5. **Ports** (`src/sign/power.cpp`, `src/hw/power_io.cpp`), as the carrier review's firmware duties:
+   - PORT_EN_N stays high until BUS_SENSE has read ≥ 2.25 V (bus 4.5 V) for 200 ms, so the ports are never on
+     with USB power alone.
+   - A 2 kHz timer raises PORT_EN_N the moment BUS_SENSE drops below 2.2 V (bus 4.4 V).
+   - PSENSE is read once a second with the ports briefly Hi-Z, using the pull-downs, with the input buffer on
+     only for the read (RP2350 A2 erratum E9).
+   - A port that was live and reads absent (a tripped PTC, which BUS_SENSE can't see) turns the ports off until
+     it comes back.
+   - Every start of the scan shifts and latches a full plane before OE goes low, starting from a blank frame
+     (all rows off) whenever the ports come on.
+6. A 1 s watchdog.
+
+## Serial console
+
+Connect at any baud rate and send `help`.
+
+| Command | Does |
+|---|---|
+| `msg <markup>` | show a message, looping (marquee markup: `msg {tr:flip}Hello {b}WORLD{/b}`) |
+| `add <markup>` | add a message to the loop |
+| `demo` | back to the demo |
+| `bright <0-255>` | brightness |
+| `test cols` / `rows` / `cells` / `levels` / `fill` / `off` | bring-up patterns; `fill` lights every LED, the most current the sign draws |
+| `layout auto` / `layout 0 1` / `layout 0 0` | modules left to right by port; `0 0` is two chained on port 0 |
+| `mirror none` / `x` / `y` / `xy` | flip columns or rows, if the module turns out to run the other way |
+| `lsb <ns>` | bit-plane 0's time (≥ 100 ns) |
+| `cap <amps>` | the per-port cap (1.0 A if the enclosure reaches 60 °C, review F8) |
+| `ports on` / `off` | `on` clears a fault or a hold |
+| `status` | bus voltage, port state, presence, layout, refresh, current, chip version |
+
+The BOOTSEL button: a short press skips to the next message, a long press steps through the test patterns.
+
+At boot the layout comes from PSENSE: one module per present port, port 0 on the left.
+
+## Bring-up
+
+With the module plugged in and the bus supply current-limited (PRODUCTION.md's bring-up sections):
+
+1. `status`: the bus reads about 5 V, PSENSE shows the module, the ports come on.
+2. `test cells`: one character cell at a time, left to right. If it runs right to left, `mirror x`.
+3. `test cols`: one LED column at a time, all 45 in order, skipping the gaps.
+4. `test rows`: rows top to bottom. If they run bottom to top, `mirror y`.
+5. `test levels`: a smooth ramp, dark on the left.
+6. `bright 40`, then the demo. Raise the brightness while watching the supply current against `status`.
+
+## Untested until the boards arrive
+
+- the column mapping, the row order and their direction (`mirror` is there in case);
+- the chain order and the lane-to-port mapping (DATA0 on GPIO5, DATA1 on GPIO4);
+- the PIO timing at 12.5 MHz over the cables, and that the DMA loop never starves;
+- D1/D3 ghosting at the row change (the blanks are 2.5 µs and 3.5 µs; F11 suggests 5–9 µs if the LED
+  capacitance turns out high);
+- the BUS_SENSE thresholds against a meter, and the 0.5 ms trip;
+- PSENSE readings with and without a module, and the A2 workaround;
+- whether the brief Hi-Z for PSENSE once a second shows;
+- the current estimate against a meter;
+- refresh and flicker, by eye and on camera;
+- the BOOTSEL button's effect on the scan.
+
+## Where it came from
+
+The demo's long messages are PixelTheater/retrotext's (`src/messages.cpp` at `56046f3`, some shortened), shown as
+retrotext showed them: smooth scroll, ALL-CAPS words bright. retrotext was the firmware for the earlier
+IS31FL3737 sign, on an ESP32 over I2C.
+
+Its fonts, scroll styles and meteor animation are now in marquee, along with RGB-message-block's transitions and
+space animation. marquee's README gives the commits and what changed. The WiFi clock is not carried over: the
+Pico 2 has no WiFi.
+
+## Next
+
+- An `rp2354a` environment for the controller:
+  - VREG HIZ and never low-power mode, there only (D5);
+  - the 4 A total from IMON;
+  - PSENSE2/3;
+  - the MENU, NEXT and ENTER buttons and the status LEDs.
+- The 6×8 module: its wiring is in `sign::k6x8`, with `classic8` as its font; the layout needs a way to select it.
