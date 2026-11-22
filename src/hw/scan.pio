@@ -1,0 +1,39 @@
+; The two state machines that scan the LED modules. The word streams they read are built by src/sign/frame.cpp.
+;
+; The data machine shifts one bit-plane (4 lanes in parallel) and raises IRQ 0. The timing machine waits for it,
+; pulses LE, raises IRQ 1 (the data machine may now shift the next plane), and holds OE low for the plane's
+; time. So shifting always overlaps the previous plane's on-time, and never starts before its LE.
+; The PlatformIO platform runs pioasm on this file and writes scan.pio.h next to it.
+
+.program sign_data
+.side_set 1                         ; CLK (GPIO10)
+; Per plane: (clocks - 1), then 8 nibbles per word for `out pins, 4` from GPIO2.
+; At 50 MHz (clock divider 3 at 150 MHz) a bit takes 4 cycles: CLK is 12.5 MHz, data leads CLK by 40 ns.
+.wrap_target
+    out x, 32           side 0
+    wait 1 irq 1        side 0      ; the previous plane is latched (the wait clears the flag)
+bit:
+    out pins, 4         side 0 [1]
+    jmp x-- bit         side 1 [1]
+    irq set 0           side 0      ; shifted: ready to latch
+.wrap
+
+.program sign_timing
+.side_set 2                         ; bit 0 OE (GPIO11, high = off), bit 1 LE (GPIO12)
+; Per plane: (cycles before LE - 1), (cycles after LE - 1), (OE-low cycles - 2), at the system clock.
+.wrap_target
+    out x, 32           side 0b01   ; OE high
+    wait 1 irq 0        side 0b01   ; the data machine has shifted the plane (the wait clears the flag)
+pre:
+    jmp x-- pre         side 0b01   ; >= 50 ns after the last CLK; >= 2 us before a row change
+    set y, 7            side 0b11   ; LE high for 33 cycles (220 ns at 150 MHz)
+le:
+    jmp y-- le          side 0b11 [3]
+    irq set 1           side 0b01   ; LE low: the next plane may shift
+    out x, 32           side 0b01
+post:
+    jmp x-- post        side 0b01   ; >= 3 us after a row change
+    out y, 32           side 0b00   ; OE low: the plane is on
+on:
+    jmp y-- on          side 0b00
+.wrap
