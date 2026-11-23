@@ -1,5 +1,6 @@
 #include <doctest.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,26 @@ TEST_CASE("governor: ramp, sag and the per-port cap") {
   CHECK(g.update(1300, true, 2.4f, 2.2f) == doctest::Approx(0.5f));  // 1.1 A cap of 2.2 A
   float f = g.update(1400, true, 2.25f, 0.5f);                      // sagging bus
   CHECK(f < 1.0f);
+}
+
+TEST_CASE("the governor's sag response follows time, not the picture rate") {
+  // Ports on from 0 (the ramp is done by 1 s); the bus sags for 200 ms from 2 s, then comes back.
+  auto factor_at = [](uint32_t step, uint32_t until) {
+    Governor g;
+    float f = 0;
+    for (uint32_t t = 0; t <= until; t += step) f = g.update(t, true, t >= 2000 && t < 2200 ? 2.25f : 2.4f, 0.1f);
+    return f;
+  };
+  // One picture per 16 ms gives the first firmware's rule: 10% off per picture while it sags, 0.01 back after.
+  CHECK(factor_at(16, 2032) == doctest::Approx(0.9f * 0.9f * 0.9f));
+  CHECK(factor_at(16, 2192) == doctest::Approx(std::pow(0.9f, 13.0f)));
+  CHECK(factor_at(16, 2496) == doctest::Approx(std::pow(0.9f, 13.0f) + 0.19f));
+  // One per 4 ms follows the same curve, within one 16 ms step.
+  for (uint32_t until : {2032u, 2192u, 2496u, 2992u}) {
+    CAPTURE(until);
+    CHECK(factor_at(4, until) == doctest::Approx(factor_at(16, until)).epsilon(0.1));
+  }
+  CHECK(factor_at(4, 3392) == doctest::Approx(1.0f));
 }
 
 TEST_CASE("current estimate") {

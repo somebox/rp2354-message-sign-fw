@@ -52,6 +52,10 @@ class PortPower {
 
 // The safety factor on LED duty (1.0 = as drawn): a ramp after the ports go on, a back-off while the bus sags,
 // and the per-port current cap.
+//
+// While the bus sags the factor falls by 10% every 16 ms, to 0.25 at the lowest; once the bus is back it
+// recovers by 0.01 every 16 ms (1.2 s from 0.25 to full). Both follow the time between calls, so they don't
+// depend on the picture rate.
 class Governor {
  public:
   struct Config {
@@ -63,7 +67,7 @@ class Governor {
   Governor() = default;
   explicit Governor(const Config& c) : cfg_(c) {}
 
-  // Call once a frame. worst_port_amps: the highest port current the frame would draw at factor 1.
+  // Call once a picture. worst_port_amps: the highest port current the picture would draw at factor 1.
   float update(uint32_t now_ms, bool ports_on, float pin_v, float worst_port_amps);
   float factor() const { return factor_; }
   const Config& config() const { return cfg_; }
@@ -73,6 +77,8 @@ class Governor {
   Config cfg_;
   bool was_on_ = false;
   uint32_t on_since_ = 0;
+  bool have_last_ = false;
+  uint32_t last_ms_ = 0;
   float sag_ = 1.0f;
   float factor_ = 0.0f;
 };

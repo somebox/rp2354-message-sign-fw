@@ -1,8 +1,18 @@
 #include "sign/power.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace sign {
+
+namespace {
+// The sag back-off and recovery, as rates per 16 ms (the first firmware's picture period, where they were set).
+constexpr float kSagStepMs = 16.0f;
+constexpr float kSagKeep = 0.9f;       // of the factor, per step while the bus sags
+constexpr float kSagRecover = 0.01f;   // added per step once it is back
+constexpr float kSagFloor = 0.25f;
+constexpr uint32_t kMaxGapMs = 100;    // a longer gap between calls counts as this, so a stall can't jump the recovery
+}  // namespace
 
 void PortPower::bus(float v, uint32_t now) {
   if (v < cfg_.off_v) {
@@ -47,6 +57,9 @@ void PortPower::clear_fault() {
 }
 
 float Governor::update(uint32_t now, bool on, float v, float worst) {
+  float steps = have_last_ ? static_cast<float>(std::min(now - last_ms_, kMaxGapMs)) / kSagStepMs : 0.0f;
+  have_last_ = true;
+  last_ms_ = now;
   if (on && !was_on_) on_since_ = now;
   was_on_ = on;
   if (!on) {
@@ -55,9 +68,9 @@ float Governor::update(uint32_t now, bool on, float v, float worst) {
   }
   float ramp = cfg_.ramp_ms ? std::min(1.0f, static_cast<float>(now - on_since_) / cfg_.ramp_ms) : 1.0f;
   if (v < cfg_.sag_v) {
-    sag_ = std::max(0.25f, sag_ * 0.9f);
+    sag_ = std::max(kSagFloor, sag_ * std::pow(kSagKeep, steps));
   } else {
-    sag_ = std::min(1.0f, sag_ + 0.01f);
+    sag_ = std::min(1.0f, sag_ + kSagRecover * steps);
   }
   float cap = worst > cfg_.cap_amps ? cfg_.cap_amps / worst : 1.0f;
   factor_ = std::min(ramp, std::min(sag_, cap));
