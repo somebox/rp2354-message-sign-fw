@@ -10,6 +10,7 @@
 #include <marquee.h>
 #include <pico/platform.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,7 +26,6 @@
 
 namespace {
 
-constexpr uint32_t kFrameMs = 16;           // about 60 pictures a second; the scan refreshes far faster
 constexpr uint32_t kPresenceMs = 1000;      // PSENSE with the ports on (each read blanks for ~20 us)
 constexpr uint32_t kPresenceOffMs = 100;    // and with them off
 constexpr uint32_t kLongPressMs = 800;
@@ -52,6 +52,7 @@ bool layout_from_boot = false;
 bool ports_held_off = false;
 float worst_amps = 0;
 uint32_t last_frame = 0, last_presence = 0, pictures = 0;
+uint32_t render_us_max = 0, render_us_sum = 0, renders = 0;  // since the last status
 std::string line;
 bool pressed = false;
 uint32_t press_start = 0;
@@ -127,6 +128,7 @@ void update_ports(uint32_t now) {
 }
 
 void render(uint32_t now) {
+  uint32_t t0 = micros();
   player->update(now, canvas);
   if (player->done()) next_message();
   std::vector<float> amps(layout.modules.size());
@@ -146,6 +148,10 @@ void render(uint32_t now) {
   sign::pack_frame(layout, ptrs, scan.back());
   scan.present();
   ++pictures;
+  uint32_t us = micros() - t0;
+  render_us_max = std::max(render_us_max, us);
+  render_us_sum += us;
+  ++renders;
 }
 
 void print_status() {
@@ -165,6 +171,10 @@ void print_status() {
                 us, 1e6 / us, static_cast<unsigned long>(clock_get_hz(clk_sys) / 1000000));
   Serial.printf("brightness %u, factor %.2f, worst port %.3f A (cap %.2f A), pictures %lu\n", brightness,
                 governor.factor(), worst_amps, governor.config().cap_amps, static_cast<unsigned long>(pictures));
+  Serial.printf("a picture every %lu ms: %lu us on average, %lu us at most, since the last status\n",
+                static_cast<unsigned long>(sign::kPictureMs), static_cast<unsigned long>(renders ? render_us_sum / renders : 0),
+                static_cast<unsigned long>(render_us_max));
+  render_us_max = render_us_sum = renders = 0;
   Serial.printf("chip RP2350 version %u\n", rp2350_chip_version());
 }
 
@@ -309,7 +319,7 @@ void loop() {
     check_presence(now);
   }
   update_ports(now);
-  if (now - last_frame >= kFrameMs) {
+  if (now - last_frame >= sign::kPictureMs) {
     last_frame = now;
     render(now);
   }

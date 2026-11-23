@@ -10,6 +10,11 @@
 
 namespace sign {
 
+// A new picture every 4 ms; the scan shows each one for about two passes. A scroll moves a pixel at a time, so
+// its steps can only land on a picture: at 16 ms a 7 cps scroll stepped every 16 or 32 ms, alternating; at 4 ms
+// every 20 or 24 ms. main.cpp's `status` shows how long a picture takes to make.
+constexpr uint32_t kPictureMs = 4;
+
 // The display marquee draws on: the modules side by side, one unlit column between characters.
 marquee::Geometry geometry(const Layout& l);
 

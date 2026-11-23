@@ -29,12 +29,13 @@ GitHub.
 
 ## How it works
 
-1. **Picture.** Each frame (every 16 ms) marquee's `Player` draws the current message into a canvas, which
-   includes the unlit gap column between characters.
+1. **Picture.** Every 4 ms (`sign::kPictureMs`) marquee's `Player` draws the current message into a canvas,
+   which includes the unlit gap column between characters. A scroll moves a pixel at a time and can only step
+   on a picture, so pictures come often: at 16 ms a 7 cps scroll stepped every 16 or 32 ms, alternating.
 2. **Duty.** Each module's 315 LEDs become 8-bit PWM duties: user brightness, then gamma 2.2, then a safety
    factor. The factor is the lowest of three:
    - the ramp after the ports come on;
-   - a back-off while the bus sags;
+   - a back-off while the bus sags (10% every 16 ms, recovering 0.01 every 16 ms, whatever the picture rate);
    - the 1.1 A per-port cap, from a current estimate (12 mA per lit column, so one module at full white is
      0.54 A at 5 V).
 3. **Packing** (`src/sign/frame.cpp`). The duties become two word streams.
@@ -80,7 +81,7 @@ Connect at any baud rate and send `help`.
 | `lsb <ns>` | bit-plane 0's time (≥ 100 ns) |
 | `cap <amps>` | the per-port cap (1.0 A if the enclosure reaches 60 °C, review F8) |
 | `ports on` / `off` | `on` clears a fault or a hold |
-| `status` | bus voltage, port state, presence, layout, refresh, current, chip version |
+| `status` | bus voltage, port state, presence, layout, refresh, current, time to make a picture, chip version |
 
 The BOOTSEL button: a short press skips to the next message, a long press steps through the test patterns.
 
@@ -109,6 +110,7 @@ With the module plugged in and the bus supply current-limited (PRODUCTION.md's b
 - whether the brief Hi-Z for PSENSE once a second shows;
 - the current estimate against a meter;
 - refresh and flicker, by eye and on camera;
+- the time to make a picture against the 4 ms period (`status` shows the average and the worst);
 - the BOOTSEL button's effect on the scan.
 
 ## Where it came from
