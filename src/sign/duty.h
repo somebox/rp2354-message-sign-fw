@@ -18,19 +18,9 @@ constexpr uint32_t kPictureMs = 4;
 // The display marquee draws on: the modules side by side, one unlit column between characters.
 marquee::Geometry geometry(const Layout& l);
 
-// Perceptual level (what marquee draws) to PWM duty.
-class Gamma {
- public:
-  explicit Gamma(float gamma = 2.2f);
-  uint8_t operator[](uint8_t level) const { return table_[level]; }
-
- private:
-  uint8_t table_[256];
-};
-
-// Module m's duties (rows * columns, row-major) from the canvas, with the user brightness (0-255) applied
-// before gamma.
-void module_duty(const marquee::Canvas& c, const Layout& l, int m, const Gamma& g, uint8_t brightness, uint8_t* out);
+// Module m's duties (rows * columns, row-major) from the canvas. marquee's LevelMap turns its perceptual levels
+// into duties: the user brightness, then gamma, then the floor, the same as a FastLED display would use.
+void module_duty(const marquee::Canvas& c, const Layout& l, int m, const marquee::LevelMap& levels, uint8_t* out);
 
 // Average supply current of one module at these duties. One 5x7 at full white draws about 0.54 A from the
 // 5 V bus (DESIGN §0, 0.66 A on VLED): 12 mA for each lit column, as one row is lit at a time.

@@ -1,8 +1,9 @@
 // RP2354 message sign: a Pico 2 on the Pico carrier driving one or two 5x7 modules.
 //
-// Each frame marquee draws the picture into a canvas; it becomes LED duties (gamma, brightness, the safety
-// factor), then the two PIO word streams, which DMA feeds to the scan without the CPU. Ports go on only when
-// the bus is up (BUS_SENSE) and come off at once when it sags; PSENSE is checked once a second.
+// Each frame marquee draws the picture into a canvas; it becomes LED duties (marquee's LevelMap: brightness,
+// gamma, floor; then the safety factor), then the two PIO word streams, which DMA feeds to the scan without the
+// CPU. Ports go on only when the bus is up (BUS_SENSE) and come off at once when it sags; PSENSE is checked
+// once a second.
 // USB serial takes commands: send "help".
 
 #include <Arduino.h>
@@ -37,7 +38,6 @@ sign::Layout layout;
 sign::Timing timing;
 sign::PortPower power(kPower);
 sign::Governor governor;
-sign::Gamma g_gamma;
 std::unique_ptr<marquee::Player> player;
 marquee::Canvas canvas;
 marquee::Playlist playlist;
@@ -46,7 +46,7 @@ std::vector<std::vector<uint8_t>> duty;
 
 enum class Content { demo, user, test };
 Content content = Content::demo;
-uint8_t brightness = 128;
+marquee::LevelMap levels(2.2f, 128, 1);  // gamma, brightness, floor
 bool layout_auto = true;
 bool layout_from_boot = false;
 bool ports_held_off = false;
@@ -135,7 +135,7 @@ void render(uint32_t now) {
   std::vector<const uint8_t*> ptrs(layout.modules.size());
   const int n = layout.type.rows() * layout.type.columns();
   for (size_t m = 0; m < layout.modules.size(); ++m) {
-    sign::module_duty(canvas, layout, static_cast<int>(m), g_gamma, brightness, duty[m].data());
+    sign::module_duty(canvas, layout, static_cast<int>(m), levels, duty[m].data());
     amps[m] = sign::module_amps(duty[m].data(), layout.type);
   }
   float worst = sign::worst_port_amps(layout, amps);
@@ -169,8 +169,9 @@ void print_status() {
   double us = sign::frame_us(layout, timing);
   Serial.printf("scan: LSB %lu ns, %.0f us a frame, ~%.0f Hz; sys %lu MHz\n", static_cast<unsigned long>(timing.lsb_ns),
                 us, 1e6 / us, static_cast<unsigned long>(clock_get_hz(clk_sys) / 1000000));
-  Serial.printf("brightness %u, factor %.2f, worst port %.3f A (cap %.2f A), pictures %lu\n", brightness,
-                governor.factor(), worst_amps, governor.config().cap_amps, static_cast<unsigned long>(pictures));
+  Serial.printf("brightness %u, gamma %.2f, floor %u, factor %.2f, worst port %.3f A (cap %.2f A), pictures %lu\n",
+                levels.brightness(), levels.gamma(), levels.floor(), governor.factor(), worst_amps,
+                governor.config().cap_amps, static_cast<unsigned long>(pictures));
   Serial.printf("a picture every %lu ms: %lu us on average, %lu us at most, since the last status\n",
                 static_cast<unsigned long>(sign::kPictureMs), static_cast<unsigned long>(renders ? render_us_sum / renders : 0),
                 static_cast<unsigned long>(render_us_max));
@@ -184,6 +185,8 @@ void print_help() {
       "add <markup>     add a message to the loop\n"
       "demo             back to the demo\n"
       "bright <0-255>   brightness\n"
+      "gamma <1-3>      level to duty curve (default 2.2)\n"
+      "floor <0-64>     the lowest duty anything lit gets (default 1)\n"
       "test <cols|rows|cells|levels|fill|off>   bring-up patterns (fill: every LED on)\n"
       "layout auto | <port>...   e.g. 'layout 0 1': port 0 left, port 1 right; '0 0': two chained on port 0\n"
       "mirror <none|x|y|xy>      flip columns or rows (bring-up)\n"
@@ -208,7 +211,21 @@ void handle(const std::string& text) {
     next_message();
   } else if (verb == "bright") {
     int b = atoi(rest.c_str());
-    brightness = static_cast<uint8_t>(b < 0 ? 0 : b > 255 ? 255 : b);
+    levels.set_brightness(static_cast<uint8_t>(b < 0 ? 0 : b > 255 ? 255 : b));
+  } else if (verb == "gamma") {
+    float g = static_cast<float>(atof(rest.c_str()));
+    if (g >= 1.0f && g <= 3.0f) {
+      levels.set_gamma(g);
+    } else {
+      Serial.println("gamma: 1 to 3");
+    }
+  } else if (verb == "floor") {
+    int f = atoi(rest.c_str());
+    if (!rest.empty() && f >= 0 && f <= 64) {
+      levels.set_floor(static_cast<uint8_t>(f));
+    } else {
+      Serial.println("floor: 0 to 64");
+    }
   } else if (verb == "test") {
     if (rest == "off") {
       load_demo();

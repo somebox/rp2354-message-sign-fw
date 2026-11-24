@@ -32,8 +32,9 @@ GitHub.
 1. **Picture.** Every 4 ms (`sign::kPictureMs`) marquee's `Player` draws the current message into a canvas,
    which includes the unlit gap column between characters. A scroll moves a pixel at a time and can only step
    on a picture, so pictures come often: at 16 ms a 7 cps scroll stepped every 16 or 32 ms, alternating.
-2. **Duty.** Each module's 315 LEDs become 8-bit PWM duties: user brightness, then gamma 2.2, then a safety
-   factor. The factor is the lowest of three:
+2. **Duty.** Each module's 315 LEDs become 8-bit PWM duties through marquee's `LevelMap`: user brightness, then
+   gamma 2.2, then a floor of 1 so anything lit stays visible. A FastLED display uses the same map, so a level
+   looks the same on both. Then a safety factor, the lowest of three:
    - the ramp after the ports come on;
    - a back-off while the bus sags (10% every 16 ms, recovering 0.01 every 16 ms, whatever the picture rate);
    - the 1.1 A per-port cap, from a current estimate (12 mA per lit column, so one module at full white is
@@ -74,7 +75,9 @@ Connect at any baud rate and send `help`.
 | `msg <markup>` | show a message, looping (marquee markup: `msg {tr:flip}Hello {b}WORLD{/b}`) |
 | `add <markup>` | add a message to the loop |
 | `demo` | back to the demo |
-| `bright <0-255>` | brightness |
+| `bright <0-255>` | brightness (perceptual: 128 looks half as bright as 255; it starts at 128) |
+| `gamma <1-3>` | the level-to-duty curve (2.2) |
+| `floor <0-64>` | the lowest duty anything lit gets (1): raise it if faint text flickers or vanishes |
 | `test cols` / `rows` / `cells` / `levels` / `fill` / `off` | bring-up patterns; `fill` lights every LED, the most current the sign draws |
 | `layout auto` / `layout 0 1` / `layout 0 0` | modules left to right by port; `0 0` is two chained on port 0 |
 | `mirror none` / `x` / `y` / `xy` | flip columns or rows, if the module turns out to run the other way |
@@ -95,7 +98,9 @@ With the module plugged in and the bus supply current-limited (PRODUCTION.md's b
 2. `test cells`: one character cell at a time, left to right. If it runs right to left, `mirror x`.
 3. `test cols`: one LED column at a time, all 45 in order, skipping the gaps.
 4. `test rows`: rows top to bottom. If they run bottom to top, `mirror y`.
-5. `test levels`: a smooth ramp, dark on the left.
+5. `test levels`: a smooth ramp, dark on the left. Each step should look evenly brighter than the one before; if
+   the dark end bunches up or the bright end flattens, try `gamma 2.0` or `gamma 2.5`. Then
+   `msg {b}88{b:normal}88{b:dim}88{b:faint}88` should show four distinct levels, bright to faint.
 6. `bright 40`, then the demo. Raise the brightness while watching the supply current against `status`.
 
 ## Untested until the boards arrive
@@ -109,6 +114,8 @@ With the module plugged in and the bus supply current-limited (PRODUCTION.md's b
 - PSENSE readings with and without a module, and the A2 workaround;
 - whether the brief Hi-Z for PSENSE once a second shows;
 - the current estimate against a meter;
+- gamma 2.2 and the floor on these LEDs: whether the levels step evenly and whether duty 1 shows evenly at a
+  1 µs LSB. At low brightness 8-bit duties run out: at `bright 40` the four levels are 4, 2, 1 and 1;
 - refresh and flicker, by eye and on camera;
 - the time to make a picture against the 4 ms period (`status` shows the average and the worst);
 - the BOOTSEL button's effect on the scan.

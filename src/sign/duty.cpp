@@ -1,7 +1,6 @@
 #include "sign/duty.h"
 
 #include <algorithm>
-#include <cmath>
 
 namespace sign {
 
@@ -16,24 +15,14 @@ marquee::Geometry geometry(const Layout& l) {
   return g;
 }
 
-Gamma::Gamma(float gamma) {
-  for (int i = 0; i < 256; ++i) {
-    float v = 255.0f * std::pow(i / 255.0f, gamma);
-    int d = static_cast<int>(v + 0.5f);
-    if (i > 0 && d == 0) d = 1;  // anything drawn stays visible
-    table_[i] = static_cast<uint8_t>(d);
-  }
-}
-
-void module_duty(const marquee::Canvas& c, const Layout& l, int m, const Gamma& g, uint8_t brightness, uint8_t* out) {
+void module_duty(const marquee::Canvas& c, const Layout& l, int m, const marquee::LevelMap& levels, uint8_t* out) {
   const marquee::Geometry& geo = c.geometry();
   const int cols = l.type.columns();
   const int first_cell = m * l.type.cells;
   for (int r = 0; r < l.rows(); ++r) {
     for (int col = 0; col < cols; ++col) {
       int x = geo.cell_left(first_cell + col / l.type.cell_w) + col % l.type.cell_w;
-      uint8_t level = c.get(x, r).level();
-      out[r * cols + col] = level ? g[static_cast<uint8_t>((level * brightness + 127) / 255)] : 0;
+      out[r * cols + col] = levels.duty(c.get(x, r).level());
     }
   }
 }
