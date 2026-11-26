@@ -1,6 +1,7 @@
 #include "sign/duty.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace sign {
 
@@ -9,20 +10,33 @@ marquee::Geometry geometry(const Layout& l) {
   g.cell_w = l.type.cell_w;
   g.cell_h = l.type.cell_h;
   g.gap_x = 1;
-  g.gap_y = 0;
-  g.cols = static_cast<uint16_t>(l.type.cells * std::max<size_t>(1, l.modules.size()));
-  g.rows = 1;
+  g.gap_y = l.gap_y;
+  g.cols = static_cast<uint16_t>(l.cells_across());
+  g.rows = static_cast<uint16_t>(l.lines());
   return g;
 }
 
-void module_duty(const marquee::Canvas& c, const Layout& l, int m, const marquee::LevelMap& levels, uint8_t* out) {
-  const marquee::Geometry& geo = c.geometry();
-  const int cols = l.type.columns();
-  const int first_cell = m * l.type.cells;
-  for (int r = 0; r < l.rows(); ++r) {
+marquee::Tiling tiling(const Layout& l) {
+  std::vector<marquee::Tile> tiles;
+  for (const Placement& p : l.modules) {
+    marquee::Tile t;
+    t.col = p.col;
+    t.row = p.line;
+    t.cols = l.type.cells;
+    t.rows = 1;
+    t.rot180 = p.rot180;
+    tiles.push_back(t);
+  }
+  return marquee::Tiling(geometry(l), std::move(tiles));
+}
+
+void module_duty(const marquee::Canvas& c, const marquee::Tiling& t, int m, const marquee::LevelMap& levels,
+                 uint8_t* out) {
+  const int cols = t.led_width(m), rows = t.led_height(m);
+  for (int r = 0; r < rows; ++r) {
     for (int col = 0; col < cols; ++col) {
-      int x = geo.cell_left(first_cell + col / l.type.cell_w) + col % l.type.cell_w;
-      out[r * cols + col] = levels.duty(c.get(x, r).level());
+      marquee::Point p = t.pixel(m, col, r);
+      out[r * cols + col] = levels.duty(c.get(p.x, p.y).level());
     }
   }
 }

@@ -8,6 +8,13 @@ std::string_view trim(std::string_view s) {
   while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
   return s;
 }
+
+// The nearest free chain position on a port; used: bit c set when position c is taken.
+int nearest_free(uint8_t used) {
+  int c = 0;
+  while (c < kMaxChain && (used >> c) & 1) ++c;
+  return c;
+}
 }  // namespace
 
 void split_command(std::string_view line, std::string& verb, std::string& rest) {
@@ -18,25 +25,68 @@ void split_command(std::string_view line, std::string& verb, std::string& rest) 
 }
 
 bool parse_layout(std::string_view args, Layout& out) {
-  Layout l;
-  l.type = out.type;
-  l.mirror_x = out.mirror_x;
-  l.mirror_y = out.mirror_y;
-  int next_pos[kPorts] = {0, 0, 0, 0};
+  Layout l = out;
+  l.modules.clear();
+  uint8_t used[kPorts] = {0, 0, 0, 0};
+  int line = 0, col = 0;
+  bool line_empty = true;
   args = trim(args);
   while (!args.empty()) {
+    if (args.front() == '/') {
+      if (line_empty) return false;
+      ++line;
+      col = 0;
+      line_empty = true;
+      args = trim(args.substr(1));
+      continue;
+    }
     char c = args.front();
     if (c < '0' || c >= '0' + kPorts) return false;
     int port = c - '0';
-    if (next_pos[port] >= 8) return false;
-    l.modules.push_back({static_cast<uint8_t>(port), static_cast<uint8_t>(next_pos[port]++)});
     args.remove_prefix(1);
-    if (!args.empty() && args.front() != ' ') return false;
+    int pos = nearest_free(used[port]);
+    if (!args.empty() && args.front() == '.') {
+      args.remove_prefix(1);
+      if (args.empty() || args.front() < '0' || args.front() >= '0' + kMaxChain) return false;
+      pos = args.front() - '0';
+      args.remove_prefix(1);
+    }
+    bool rot = !args.empty() && args.front() == 'r';
+    if (rot) args.remove_prefix(1);
+    if (pos >= kMaxChain || (used[port] >> pos) & 1) return false;
+    if (!args.empty() && args.front() != ' ' && args.front() != '\t' && args.front() != '/') return false;
+    used[port] = static_cast<uint8_t>(used[port] | 1u << pos);
+    Placement p{static_cast<uint8_t>(port), static_cast<uint8_t>(pos)};
+    p.col = static_cast<uint16_t>(col);
+    p.line = static_cast<uint8_t>(line);
+    p.rot180 = rot;
+    l.modules.push_back(p);
+    col += l.type.cells;
+    line_empty = false;
     args = trim(args);
   }
-  if (l.modules.empty()) return false;
+  if (l.modules.empty() || line_empty) return false;
   out = l;
   return true;
+}
+
+std::string format_layout(const Layout& l) {
+  std::string s;
+  uint8_t used[kPorts] = {0, 0, 0, 0};
+  for (size_t i = 0; i < l.modules.size(); ++i) {
+    const Placement& p = l.modules[i];
+    if (i) s += p.line != l.modules[i - 1].line ? " / " : " ";
+    s += static_cast<char>('0' + p.port);
+    if (p.port < kPorts && p.chain_pos < kMaxChain) {
+      if (p.chain_pos != nearest_free(used[p.port])) {
+        s += '.';
+        s += static_cast<char>('0' + p.chain_pos);
+      }
+      used[p.port] = static_cast<uint8_t>(used[p.port] | 1u << p.chain_pos);
+    }
+    if (p.rot180) s += 'r';
+  }
+  return s;
 }
 
 Layout layout_from_presence(uint8_t mask, int ports_on_board, const ModuleType& type) {
@@ -46,6 +96,7 @@ Layout layout_from_presence(uint8_t mask, int ports_on_board, const ModuleType& 
     if (mask & (1u << p)) l.modules.push_back({static_cast<uint8_t>(p), 0});
   }
   if (l.modules.empty()) l.modules = {{0, 0}, {1, 0}};
+  for (size_t m = 0; m < l.modules.size(); ++m) l.modules[m].col = static_cast<uint16_t>(m * type.cells);
   return l;
 }
 

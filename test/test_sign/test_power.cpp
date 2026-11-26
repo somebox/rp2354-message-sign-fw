@@ -118,26 +118,27 @@ TEST_CASE("current estimate") {
 }
 
 TEST_CASE("canvas to duty: gap columns skipped, marquee's level map applied") {
-  Layout l;
-  l.modules = {{0, 0}, {1, 0}};
+  Layout l = layout_from_presence(0b11, 2, k5x7);
   marquee::Geometry g = geometry(l);
   CHECK(g.cols == 18);
+  CHECK(g.rows == 1);
+  const marquee::Tiling t = tiling(l);
   marquee::Canvas c(g);
   c.set(6, 0, marquee::Rgb(255, 255, 255));   // cell 1, first column: LED column 5
   c.set(54, 2, marquee::Rgb(160, 0, 0));      // second module, cell 0, row 3
   marquee::LevelMap levels;  // gamma 2.2, full brightness, floor 1
   std::vector<uint8_t> d(7 * 45);
-  module_duty(c, l, 0, levels, d.data());
+  module_duty(c, t, 0, levels, d.data());
   CHECK(d[5] == 255);
   CHECK(d[4] == 0);
-  module_duty(c, l, 1, levels, d.data());
+  module_duty(c, t, 1, levels, d.data());
   CHECK(d[2 * 45 + 0] == 91);  // normal (160) through gamma 2.2
   // The same levels at the firmware's starting brightness: still four steps, faint held at the floor.
   levels.set_brightness(128);
   c.set(54, 2, marquee::Rgb(24, 0, 0));
-  module_duty(c, l, 1, levels, d.data());
+  module_duty(c, t, 1, levels, d.data());
   CHECK(d[2 * 45 + 0] == 1);
-  module_duty(c, l, 0, levels, d.data());
+  module_duty(c, t, 0, levels, d.data());
   CHECK(d[5] == 56);
 }
 

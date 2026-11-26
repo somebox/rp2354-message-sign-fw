@@ -15,12 +15,19 @@ namespace sign {
 // every 20 or 24 ms. main.cpp's `status` shows how long a picture takes to make.
 constexpr uint32_t kPictureMs = 4;
 
-// The display marquee draws on: the modules side by side, one unlit column between characters.
+// The display marquee draws on: every cell across the longest line, every line down; one unlit column between
+// characters and the layout's gap_y rows between lines.
 marquee::Geometry geometry(const Layout& l);
 
-// Module m's duties (rows * columns, row-major) from the canvas. marquee's LevelMap turns its perceptual levels
-// into duties: the user brightness, then gamma, then the floor, the same as a FastLED display would use.
-void module_duty(const marquee::Canvas& c, const Layout& l, int m, const marquee::LevelMap& levels, uint8_t* out);
+// marquee's tiling of that display: tile m is module m, at its cell and turned if it is upside down. The player
+// takes it for test-tiles; module_duty reads the canvas through it.
+marquee::Tiling tiling(const Layout& l);
+
+// Module m's duties (rows * columns, row-major, in the module's own order: column 0 is its left end the right way
+// up) from the canvas, read through the tiling. marquee's LevelMap turns its perceptual levels into duties: the
+// user brightness, then gamma, then the floor, the same as a FastLED display would use.
+void module_duty(const marquee::Canvas& c, const marquee::Tiling& t, int m, const marquee::LevelMap& levels,
+                 uint8_t* out);
 
 // Average supply current of one module at these duties. One 5x7 at full white draws about 0.54 A from the
 // 5 V bus (DESIGN §0, 0.66 A on VLED): 12 mA for each lit column, as one row is lit at a time.

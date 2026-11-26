@@ -1,8 +1,8 @@
 # rp2354-message-sign-fw
 
 Firmware for the RP2354 LED message sign ([board repo](https://github.com/somebox/rp2354-message-sign)).
-For now it targets a **Raspberry Pi Pico 2 on the Pico carrier v1.1**, driving one or two 5×7 modules v1.0.1
-(9 characters each). The RP2354A controller v1.0.4 uses the same GPIO numbers and comes later.
+For now it targets a **Raspberry Pi Pico 2 on the Pico carrier v1.1**, driving 5×7 modules v1.0.1
+(9 characters each): one on each of its two ports or chained, side by side or stacked in lines. The RP2354A controller v1.0.4 uses the same GPIO numbers and comes later.
 
 Text, fonts, transitions and animations come from [marquee](../marquee), the shared library. This repo holds the
 hardware side:
@@ -78,8 +78,9 @@ Connect at any baud rate and send `help`.
 | `bright <0-255>` | brightness (perceptual: 128 looks half as bright as 255; it starts at 128) |
 | `gamma <1-3>` | the level-to-duty curve (2.2) |
 | `floor <0-64>` | the lowest duty anything lit gets (1): raise it if faint text flickers or vanishes |
-| `test cols` / `rows` / `cells` / `levels` / `fill` / `off` | bring-up patterns; `fill` lights every LED, the most current the sign draws |
-| `layout auto` / `layout 0 1` / `layout 0 0` | modules left to right by port; `0 0` is two chained on port 0 |
+| `test cols` / `rows` / `cells` / `levels` / `fill` / `tiles` / `gaps` / `off` | bring-up patterns; `fill` lights every LED, the most current the sign draws; `tiles` and `gaps` check the layout |
+| `layout auto` / `layout <modules>` | the modules by port, in reading order (see below) |
+| `gap <0-20>` | unlit rows between lines: 5 for butted 5×7 boards |
 | `mirror none` / `x` / `y` / `xy` | flip columns or rows, if the module turns out to run the other way |
 | `lsb <ns>` | bit-plane 0's time (≥ 100 ns) |
 | `cap <amps>` | the per-port cap (1.0 A if the enclosure reaches 60 °C, review F8) |
@@ -88,7 +89,22 @@ Connect at any baud rate and send `help`.
 
 The BOOTSEL button: a short press skips to the next message, a long press steps through the test patterns.
 
-At boot the layout comes from PSENSE: one module per present port, port 0 on the left.
+At boot the layout comes from PSENSE: one module per present port, side by side, port 0 on the left. `layout`
+lists the modules by port in reading order, with `/` between lines, `r` after a module mounted upside down, and
+`.n` for a chain position other than the next one on that port:
+
+| Layout | Modules |
+|---|---|
+| `layout 0 1` | port 0 on the left, port 1 on the right |
+| `layout 0 0` | two chained on port 0, the nearer one on the left |
+| `layout 0 / 1` | port 0 on top, port 1 below |
+| `layout 0 / 1r` | the same, with the lower module upside down (for the cable) |
+| `layout 0 1 / 0 1` | two lines of two, the lower modules chained from the upper ones |
+| `layout 0.1 0` | two chained on port 0, the farther one on the left |
+
+marquee draws the whole display as one picture, lines and the gaps between them included, and each module reads
+its LEDs through marquee's tiling, turned if it is upside down. `status` prints the layout in the same form.
+`layout`, `gap` and `mirror` last until the next boot: nothing is saved.
 
 ## Bring-up
 
@@ -101,12 +117,18 @@ With the module plugged in and the bus supply current-limited (PRODUCTION.md's b
 5. `test levels`: a smooth ramp, dark on the left. Each step should look evenly brighter than the one before; if
    the dark end bunches up or the bright end flattens, try `gamma 2.0` or `gamma 2.5`. Then
    `msg {b}88{b:normal}88{b:dim}88{b:faint}88` should show four distinct levels, bright to faint.
-6. `bright 40`, then the demo. Raise the brightness while watching the supply current against `status`.
+6. With two modules: `test tiles` lights each in turn with its number and an arrow pointing up. If they come on in
+   the wrong order, change the order in `layout`; if a number is upside down at the wrong end, add or remove that
+   module's `r`. Stacked, `test gaps` then sweeps a line across every column and down every row at an even pace,
+   gaps included: if it stalls or jumps where the lines meet, change `gap` until it doesn't.
+7. `bright 40`, then the demo. Raise the brightness while watching the supply current against `status`.
 
 ## Untested until the boards arrive
 
 - the column mapping, the row order and their direction (`mirror` is there in case);
 - the chain order and the lane-to-port mapping (DATA0 on GPIO5, DATA1 on GPIO4);
+- stacked and upside-down modules: the 5-row gap for butted boards comes from the board outline (29.74 mm tall,
+  2.54 mm pitch), not from a stack; whether `r` and `mirror` together cover every way a module can be mounted;
 - the PIO timing at 12.5 MHz over the cables, and that the DMA loop never starves;
 - D1/D3 ghosting at the row change (the blanks are 2.5 µs and 3.5 µs; F11 suggests 5–9 µs if the LED
   capacitance turns out high);

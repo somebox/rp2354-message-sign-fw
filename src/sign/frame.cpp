@@ -19,6 +19,18 @@ int Layout::max_chain() const {
   return n;
 }
 
+int Layout::lines() const {
+  int n = 1;
+  for (const Placement& p : modules) n = std::max(n, p.line + 1);
+  return n;
+}
+
+int Layout::cells_across() const {
+  int n = type.cells;
+  for (const Placement& p : modules) n = std::max(n, p.col + type.cells);
+  return n;
+}
+
 size_t data_words(const Layout& l) { return static_cast<size_t>(l.rows()) * kPlanes * (1 + l.clocks() / 8); }
 
 size_t timing_words(const Layout& l) { return static_cast<size_t>(l.rows()) * kPlanes * 3; }
@@ -26,13 +38,13 @@ size_t timing_words(const Layout& l) { return static_cast<size_t>(l.rows()) * kP
 namespace {
 
 // For each port, the module (display index) at each chain position, or -1.
-void chains(const Layout& l, int out[kPorts][8]) {
+void chains(const Layout& l, int out[kPorts][kMaxChain]) {
   for (int p = 0; p < kPorts; ++p) {
-    for (int c = 0; c < 8; ++c) out[p][c] = -1;
+    for (int c = 0; c < kMaxChain; ++c) out[p][c] = -1;
   }
   for (size_t m = 0; m < l.modules.size(); ++m) {
     const Placement& pl = l.modules[m];
-    if (pl.port < kPorts && pl.chain_pos < 8) out[pl.port][pl.chain_pos] = static_cast<int>(m);
+    if (pl.port < kPorts && pl.chain_pos < kMaxChain) out[pl.port][pl.chain_pos] = static_cast<int>(m);
   }
 }
 
@@ -40,7 +52,7 @@ void chains(const Layout& l, int out[kPorts][8]) {
 void pack(const Layout& l, const std::vector<const uint8_t*>* duty, uint32_t* out) {
   BitSource src[kBitsPerModule];
   module_bits(l.type, src);
-  int chain[kPorts][8];
+  int chain[kPorts][kMaxChain];
   chains(l, chain);
   const int L = l.max_chain();
   const int clocks = l.clocks();

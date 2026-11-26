@@ -26,20 +26,32 @@ constexpr uint8_t kPlaneOrder[kPlanes] = {0, 2, 3, 4, 5, 6, 7, 1};
 constexpr uint8_t kLaneOfPort[4] = {3, 2, 0, 1};
 constexpr int kPorts = 4;
 
+constexpr int kMaxChain = 8;  // modules on one port
+
+// A module: where it is wired, and where it sits on the display.
 struct Placement {
-  uint8_t port;       // 0-3
-  uint8_t chain_pos;  // 0 = the module nearest the controller on that port
+  uint8_t port;          // 0-3
+  uint8_t chain_pos;     // 0 = the module nearest the controller on that port
+  uint16_t col = 0;      // its first cell on the display, counted across
+  uint8_t line = 0;      // its line, counted down
+  bool rot180 = false;   // mounted upside down: its own top-left LED is at the display's bottom-right
 };
 
-// Which modules make up the display, left to right.
+// The modules that make up the display, in reading order (marquee's tiling numbers them the same way).
+// Lines of modules make a display of several lines, one marquee geometry with gap_y unlit rows between them.
 struct Layout {
   ModuleType type = k5x7;
   std::vector<Placement> modules;
-  bool mirror_x = false;  // for bring-up: columns run right to left
+  // Unlit virtual rows between lines. Butted 5x7 boards are 29.74 mm tall at a 2.54 mm LED pitch, 11.7 rows
+  // from one line's top row to the next: 7 lit, and 5 for the gap. Spaced lines need more; `test gaps` checks it.
+  uint8_t gap_y = 5;
+  bool mirror_x = false;  // for bring-up: every module's columns run right to left
   bool mirror_y = false;  // rows run bottom to top
 
   int chain_len(int port) const;
   int max_chain() const;
+  int lines() const;         // lines of modules
+  int cells_across() const;  // the longest line, in cells
   int rows() const { return type.rows(); }
   int clocks() const { return max_chain() * kBitsPerModule; }  // shift clocks per plane
 };

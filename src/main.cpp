@@ -1,4 +1,4 @@
-// RP2354 message sign: a Pico 2 on the Pico carrier driving one or two 5x7 modules.
+// RP2354 message sign: a Pico 2 on the Pico carrier driving 5x7 modules, side by side or in lines.
 //
 // Each frame marquee draws the picture into a canvas; it becomes LED duties (marquee's LevelMap: brightness,
 // gamma, floor; then the safety factor), then the two PIO word streams, which DMA feeds to the scan without the
@@ -35,6 +35,7 @@ const sign::PortPower::Config kPower;  // BUS_SENSE thresholds: on at 2.25 V, of
 
 hw::Scan scan;
 sign::Layout layout;
+marquee::Tiling tiling;  // the layout as marquee sees it: which module shows which cells
 sign::Timing timing;
 sign::PortPower power(kPower);
 sign::Governor governor;
@@ -58,7 +59,8 @@ bool pressed = false;
 uint32_t press_start = 0;
 int test_index = -1;
 
-const char* const kTests[] = {"test-cols", "test-rows", "test-cells", "test-levels", "test-fill"};
+const char* const kTests[] = {"test-cols", "test-rows", "test-cells", "test-levels", "test-fill", "test-tiles",
+                              "test-gaps"};
 
 void load_demo() {
   playlist.clear();
@@ -76,7 +78,9 @@ void apply_layout(const sign::Layout& l) {
   layout = l;
   scan.configure(layout, timing);  // restarts on the blank frame
   marquee::Geometry g = sign::geometry(layout);
+  tiling = sign::tiling(layout);
   player.reset(new marquee::Player(g, &marquee::fonts::classic5x7));
+  if (!player->set_tiling(tiling)) Serial.println("layout: modules overlap");
   player->set_monochrome(true);
   player->set_seed(rng.next());
   canvas.resize(g);
@@ -107,7 +111,11 @@ void check_presence(uint32_t now) {
   }
   if (layout_auto && !layout_from_boot) {
     layout_from_boot = true;
-    apply_layout(sign::layout_from_presence(mask, board::kPortsOnBoard, sign::k5x7));
+    sign::Layout l = sign::layout_from_presence(mask, board::kPortsOnBoard, sign::k5x7);
+    l.gap_y = layout.gap_y;
+    l.mirror_x = layout.mirror_x;
+    l.mirror_y = layout.mirror_y;
+    apply_layout(l);
   }
 }
 
@@ -135,7 +143,7 @@ void render(uint32_t now) {
   std::vector<const uint8_t*> ptrs(layout.modules.size());
   const int n = layout.type.rows() * layout.type.columns();
   for (size_t m = 0; m < layout.modules.size(); ++m) {
-    sign::module_duty(canvas, layout, static_cast<int>(m), levels, duty[m].data());
+    sign::module_duty(canvas, tiling, static_cast<int>(m), levels, duty[m].data());
     amps[m] = sign::module_amps(duty[m].data(), layout.type);
   }
   float worst = sign::worst_port_amps(layout, amps);
@@ -162,10 +170,11 @@ void print_status() {
                 static_cast<unsigned long>(hw::bus_trips()), static_cast<unsigned long>(power.bus_drops()));
   Serial.printf("present 0x%x, live 0x%x, lost 0x%x%s\n", power.present(), power.live(), power.lost(),
                 ports_held_off ? ", held off by command" : "");
-  Serial.printf("layout:");
-  for (const sign::Placement& p : layout.modules) Serial.printf(" port%d.%d", p.port, p.chain_pos);
-  Serial.printf(" (%s, %d cells%s%s)\n", layout.type.name, layout.type.cells * static_cast<int>(layout.modules.size()),
-                layout.mirror_x ? ", mirror x" : "", layout.mirror_y ? ", mirror y" : "");
+  Serial.printf("layout %s: %s, %d x %d cells", sign::format_layout(layout).c_str(), layout.type.name,
+                layout.cells_across(), layout.lines());
+  if (layout.lines() > 1) Serial.printf(", gap %u rows", layout.gap_y);
+  Serial.printf("%s%s%s\n", layout.mirror_x ? ", mirror x" : "", layout.mirror_y ? ", mirror y" : "",
+                layout_auto ? ", from PSENSE" : "");
   double us = sign::frame_us(layout, timing);
   Serial.printf("scan: LSB %lu ns, %.0f us a frame, ~%.0f Hz; sys %lu MHz\n", static_cast<unsigned long>(timing.lsb_ns),
                 us, 1e6 / us, static_cast<unsigned long>(clock_get_hz(clk_sys) / 1000000));
@@ -187,8 +196,10 @@ void print_help() {
       "bright <0-255>   brightness\n"
       "gamma <1-3>      level to duty curve (default 2.2)\n"
       "floor <0-64>     the lowest duty anything lit gets (default 1)\n"
-      "test <cols|rows|cells|levels|fill|off>   bring-up patterns (fill: every LED on)\n"
-      "layout auto | <port>...   e.g. 'layout 0 1': port 0 left, port 1 right; '0 0': two chained on port 0\n"
+      "test <cols|rows|cells|levels|fill|tiles|gaps|off>   bring-up patterns (fill: every LED on)\n"
+      "layout auto | <modules>   ports in reading order, '/' between lines, 'r' upside down, '.n' chain place:\n"
+      "                 '0 1' side by side, '0 0' chained on port 0, '0 / 1r' port 1 below, upside down\n"
+      "gap <0-20>       unlit rows between lines (5: butted 5x7 boards)\n"
       "mirror <none|x|y|xy>      flip columns or rows (bring-up)\n"
       "lsb <ns>         bit-plane 0 time, >= 100\n"
       "cap <amps>       per-port current cap\n"
@@ -242,7 +253,16 @@ void handle(const std::string& text) {
       layout_auto = false;
       apply_layout(l);
     } else {
-      Serial.println("layout: give ports left to right, e.g. 'layout 0 1'");
+      Serial.println("layout: ports in reading order, e.g. 'layout 0 1' or 'layout 0 / 1r'");
+    }
+  } else if (verb == "gap") {
+    int n = atoi(rest.c_str());
+    if (!rest.empty() && n >= 0 && n <= 20) {
+      sign::Layout l = layout;
+      l.gap_y = static_cast<uint8_t>(n);
+      apply_layout(l);
+    } else {
+      Serial.println("gap: 0 to 20 rows");
     }
   } else if (verb == "mirror") {
     sign::Layout l = layout;
