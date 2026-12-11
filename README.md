@@ -4,7 +4,7 @@ Firmware for the RP2354 LED message sign ([board repo](https://github.com/somebo
 For now it targets a **Raspberry Pi Pico 2 on the Pico carrier v1.1**, driving 5×7 modules v1.0.1
 (9 characters each): one on each of its two ports or chained, side by side or stacked in lines. The RP2354A controller v1.0.4 uses the same GPIO numbers and comes later.
 
-Text, fonts, transitions and animations come from [marquee](../marquee), the shared library. This repo holds the
+Text, fonts, transitions and animations come from [marquee](https://github.com/PixelTheater/marquee), the shared library. This repo holds the
 hardware side:
 - the PIO/DMA scan of the TM5020A + 74AHC595 modules;
 - the port power rules;
@@ -24,8 +24,9 @@ pio test -e native        # host tests of src/sign/
 To flash: hold BOOTSEL while plugging the Pico in, then copy `firmware.uf2` to the drive that appears. Or use
 `pio run -e pico2 -t upload`.
 
-marquee is linked from the sibling checkout `../marquee` (`lib_deps = symlink://../marquee`) until it is on
-GitHub.
+marquee comes from GitHub at tag v0.1.0 (`lib_deps` in `platformio.ini`). To change marquee and the firmware
+together, check marquee out next to this repo and set `lib_deps = symlink://../marquee`; put a tag back once
+marquee has a release with the change.
 
 ## How it works
 

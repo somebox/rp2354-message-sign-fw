@@ -1,7 +1,8 @@
 # rp2354-message-sign-fw: notes for agents
 
 Firmware for the RP2354 message sign: PlatformIO, arduino-pico (earlephilhower core) on a Pico 2. Text and
-drawing come from the marquee library (`../marquee`, linked through `lib_deps`).
+drawing come from the marquee library (PixelTheater/marquee, pinned to a tag in `lib_deps`; README says how to
+link a local checkout instead).
 
 ## Rules
 - **Never flash a device, upload or open the serial monitor.** Jeremy has the hardware; ask him.
