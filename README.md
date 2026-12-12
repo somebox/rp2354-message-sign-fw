@@ -24,7 +24,7 @@ pio test -e native        # host tests of src/sign/
 To flash: hold BOOTSEL while plugging the Pico in, then copy `firmware.uf2` to the drive that appears. Or use
 `pio run -e pico2 -t upload`.
 
-marquee comes from GitHub at tag v0.1.0 (`lib_deps` in `platformio.ini`). To change marquee and the firmware
+marquee comes from GitHub at tag v0.1.1 (`lib_deps` in `platformio.ini`). To change marquee and the firmware
 together, check marquee out next to this repo and set `lib_deps = symlink://../marquee`; put a tag back once
 marquee has a release with the change.
 
