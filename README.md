@@ -1,6 +1,9 @@
 # rp2354-message-sign-fw
 
-Firmware for the RP2354 LED message sign ([board repo](https://github.com/somebox/rp2354-message-sign)).
+Firmware for the RP2354 LED message sign. The boards are in
+[somebox/rp2354-message-sign](https://github.com/somebox/rp2354-message-sign), which is not public yet:
+references here and in the source to DESIGN.md, PRODUCTION.md, decisions (D1, D3) and review findings (F8, F11)
+are to that repo.
 For now it targets a **Raspberry Pi Pico 2 on the Pico carrier v1.1**, driving 5×7 modules v1.0.1
 (9 characters each): one on each of its two ports or chained, side by side or stacked in lines. The RP2354A controller v1.0.4 uses the same GPIO numbers and comes later.
 
@@ -11,8 +14,8 @@ hardware side:
 - the current cap;
 - a USB serial console.
 
-**Status:** builds and passes its host tests. **Nothing has run on hardware yet**: the boards arrive in late
-November 2026. See [Untested until the boards arrive](#untested-until-the-boards-arrive).
+**Status:** builds and passes its host tests. **Nothing has run on hardware yet.** See
+[Untested until the boards arrive](#untested-until-the-boards-arrive).
 
 ## Build
 
@@ -161,3 +164,7 @@ Pico 2 has no WiFi.
   - PSENSE2/3;
   - the MENU, NEXT and ENTER buttons and the status LEDs.
 - The 6×8 module: its wiring is in `sign::k6x8`, with `classic8` as its font; the layout needs a way to select it.
+
+## License
+
+MIT: see [LICENSE](LICENSE).

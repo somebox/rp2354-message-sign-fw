@@ -108,7 +108,7 @@ void pack_timing(const Layout& l, const Timing& t, uint32_t* out) {
       uint32_t pre = row_change ? cycles(t.row_pre_ns) : t.latch_pre_cycles;
       uint32_t post = row_change ? cycles(t.row_post_ns) : 0;
       uint32_t on = std::max(min_on, cycles(t.lsb_ns << kPlaneOrder[pi]));
-      // The machine's loops run x + 1 and y + 2 cycles (see hw/scan.cpp).
+      // The machine's loops run x + 1 and y + 2 cycles (see hw/scan.pio).
       *out++ = pre ? pre - 1 : 0;
       *out++ = post ? post - 1 : 0;
       *out++ = on - 2;

@@ -7,8 +7,8 @@ link a local checkout instead).
 ## Rules
 - **Never flash a device, upload or open the serial monitor.** Jeremy has the hardware; ask him.
 - **The board repo is the source of truth for the hardware**:
-  - `~/Documents/Projects/rp2354-messages-sign`: DESIGN.md §0b, §3, D1/D3/D15, the carrier section, and
-    `docs/reviews/`.
+  - `somebox/rp2354-message-sign` on GitHub (private), checked out on Jeremy's machine: DESIGN.md §0b, §3,
+    D1/D3/D15, the carrier section, and `docs/reviews/`. Ask where the checkout is if you can't find it.
   - Read it, but don't change it from here.
   - When a pin, a bit order or a power rule changes there, change `src/hw/board.h`, `src/sign/module.h` or
     `src/sign/power.h` here, with the reason in the commit.
