@@ -51,6 +51,7 @@ marquee::LevelMap levels(2.2f, 128, 1);  // gamma, brightness, floor
 bool layout_auto = true;
 bool layout_from_boot = false;
 bool ports_held_off = false;
+bool ports_said_on = false;  // "ports on" was printed and "ports off" hasn't been since
 float worst_amps = 0;
 uint32_t last_frame = 0, last_presence = 0, pictures = 0;
 uint32_t render_us_max = 0, render_us_sum = 0, renders = 0;  // since the last status
@@ -119,19 +120,35 @@ void check_presence(uint32_t now) {
   }
 }
 
+// Says once that the ports are off, and why. The BUS_SENSE timer and the presence check turn them off
+// themselves, so this goes by whether they are on, not by who turned them off.
+void say_ports_off() {
+  if (!ports_said_on || hw::ports_on()) return;
+  ports_said_on = false;
+  const char* why = power.state() == sign::PortPower::State::fault ? "a port lost power"
+                    : ports_held_off                               ? "command"
+                                                                   : "the bus sagged";
+  Serial.printf("ports off (%s)\n", why);
+}
+
 void update_ports(uint32_t now) {
   float v = hw::bus_pin_volts();
   power.bus(v, now);
+  say_ports_off();
   bool want = power.want_on() && !ports_held_off;
   if (want && !hw::ports_on() && v >= kPower.on_v) {
     scan.stop();
     scan.show_blank();
-    if (hw::set_ports(true, kPower.on_v)) busy_wait_us(10);
+    bool on = hw::set_ports(true, kPower.on_v);
+    if (on) busy_wait_us(10);
     scan.start();
-    Serial.printf("ports on (bus %.2f V)\n", v * 2);
+    if (on) {
+      ports_said_on = true;
+      Serial.printf("ports on (bus %.2f V)\n", v * 2);
+    }
   } else if (!want && hw::ports_on()) {
     hw::set_ports(false);
-    Serial.printf("ports off (%s)\n", power.state() == sign::PortPower::State::fault ? "a port lost power" : "bus or command");
+    say_ports_off();
   }
 }
 
@@ -222,7 +239,11 @@ void handle(const std::string& text) {
     next_message();
   } else if (verb == "bright") {
     int b = atoi(rest.c_str());
-    levels.set_brightness(static_cast<uint8_t>(b < 0 ? 0 : b > 255 ? 255 : b));
+    if (!rest.empty()) {
+      levels.set_brightness(static_cast<uint8_t>(b < 0 ? 0 : b > 255 ? 255 : b));
+    } else {
+      Serial.println("bright: 0 to 255");
+    }
   } else if (verb == "gamma") {
     float g = static_cast<float>(atof(rest.c_str()));
     if (g >= 1.0f && g <= 3.0f) {
