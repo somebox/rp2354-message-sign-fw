@@ -14,8 +14,9 @@ hardware side:
 - the current cap;
 - a USB serial console.
 
-**Status:** builds and passes its host tests. **Nothing has run on hardware yet.** See
-[Untested until the boards arrive](#untested-until-the-boards-arrive).
+**Status (2026-12-21):** builds and passes its host tests. The first 5×7 modules and Pico carriers arrived on
+2026-12-03, but **nothing has run on hardware yet**: the carriers are still to be built. See
+[Untested on hardware](#untested-on-hardware).
 
 ## Build
 
@@ -127,7 +128,7 @@ With the module plugged in and the bus supply current-limited (PRODUCTION.md's b
    gaps included: if it stalls or jumps where the lines meet, change `gap` until it doesn't.
 7. `bright 40`, then the demo. Raise the brightness while watching the supply current against `status`.
 
-## Untested until the boards arrive
+## Untested on hardware
 
 - the column mapping, the row order and their direction (`mirror` is there in case);
 - the chain order and the lane-to-port mapping (DATA0 on GPIO5, DATA1 on GPIO4);
